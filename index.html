@@ -2,18 +2,20 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8">
-  <title>番号スキャン＆QR生成</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>8桁番号スキャン＆QR生成</title>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
     * {
       box-sizing: border-box;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      -webkit-tap-highlight-color: transparent;
     }
     body {
       margin: 0;
-      padding: 12px;
-      background-color: #f4f6f9;
+      padding: 10px;
+      background-color: #f0f2f5;
       color: #333;
       display: flex;
       flex-direction: column;
@@ -24,32 +26,57 @@
       max-width: 480px;
       background: #fff;
       border-radius: 16px;
-      padding: 16px;
-      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+      padding: 14px;
+      box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+    }
+    /* ヘッダー周り */
+    .header-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 10px;
     }
     h1 {
-      font-size: 1.15rem;
-      text-align: center;
-      margin: 0 0 12px 0;
+      font-size: 1.05rem;
+      margin: 0;
       color: #1a73e8;
     }
+    .header-badges {
+      display: flex;
+      gap: 6px;
+    }
+    .icon-toggle {
+      background: #eef3fc;
+      border: 1px solid #d2e3fc;
+      color: #1a73e8;
+      border-radius: 8px;
+      padding: 4px 8px;
+      font-size: 0.75rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .icon-toggle.off {
+      background: #f1f3f4;
+      border-color: #dadce0;
+      color: #80868b;
+    }
 
-    /* リアルタイムカメラ領域 */
+    /* カメラ領域 */
     .camera-wrapper {
       position: relative;
       width: 100%;
-      height: 240px;
+      height: 220px;
       background: #000;
       border-radius: 12px;
       overflow: hidden;
-      display: none;
     }
     video {
       width: 100%;
       height: 100%;
       object-fit: cover;
+      transform-origin: center center;
+      transition: transform 0.1s ease-out;
     }
-    /* 中央の横長ガイド枠 */
     .guide-overlay {
       position: absolute;
       inset: 0;
@@ -60,7 +87,7 @@
     }
     .target-box {
       width: 82%;
-      height: 64px;
+      height: 60px;
       border: 3px solid #00e676;
       border-radius: 8px;
       box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
@@ -68,123 +95,144 @@
     }
     .target-label {
       position: absolute;
-      top: -24px;
+      top: -23px;
       left: 50%;
       transform: translateX(-50%);
       background: rgba(0, 0, 0, 0.75);
       color: #00e676;
-      font-size: 0.75rem;
+      font-size: 0.72rem;
       font-weight: bold;
       padding: 2px 8px;
       border-radius: 4px;
       white-space: nowrap;
     }
 
-    /* フォールバック用（標準カメラ＋横長切り抜き調整） */
-    .fallback-wrapper {
-      display: none;
-      flex-direction: column;
+    /* カメラ操作バー（ズーム・ライト） */
+    .camera-controls {
+      display: flex;
+      align-items: center;
       gap: 10px;
+      background: #f8f9fa;
+      padding: 8px 10px;
+      border-radius: 10px;
+      margin-top: 8px;
+      border: 1px solid #e8eaed;
     }
-    .crop-container {
-      position: relative;
-      width: 100%;
-      background: #222;
+    .zoom-group {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8rem;
+      font-weight: bold;
+      color: #555;
+    }
+    .zoom-group input[type="range"] {
+      flex: 1;
+    }
+    .torch-btn {
+      padding: 6px 10px;
       border-radius: 8px;
-      overflow: hidden;
-      display: none;
+      border: 1px solid #ccc;
+      background: #fff;
+      font-size: 0.8rem;
+      font-weight: bold;
+      color: #444;
+      cursor: pointer;
+      white-space: nowrap;
     }
-    #photoCanvas {
-      width: 100%;
-      display: block;
-    }
-    .slider-box {
-      display: none;
-      background: #f0f4f8;
-      padding: 8px 12px;
-      border-radius: 8px;
-      font-size: 0.85rem;
-    }
-    .slider-box input[type="range"] {
-      width: 100%;
-      margin-top: 4px;
+    .torch-btn.active {
+      background: #fbbc04;
+      border-color: #f29900;
+      color: #000;
     }
 
-    /* ボタン類 */
-    .btn {
+    /* 読み取りボタン */
+    .snap-btn {
       display: flex;
       align-items: center;
       justify-content: center;
       width: 100%;
       padding: 14px;
-      background-color: #1a73e8;
+      background-color: #0f9d58;
       color: #fff;
       font-size: 1.05rem;
       font-weight: bold;
       border: none;
       border-radius: 10px;
       cursor: pointer;
-      margin-top: 10px;
+      margin-top: 8px;
+      box-shadow: 0 2px 6px rgba(15, 157, 88, 0.3);
     }
-    .btn:active { background-color: #1557b0; }
-    .btn-green { background-color: #0f9d58; }
-    .btn-green:active { background-color: #0b8043; }
-    #cameraInput { display: none; }
+    .snap-btn:active { background-color: #0b8043; }
+    .snap-btn:disabled { background-color: #9e9e9e; }
 
-    /* 切り抜き結果プレビュー */
-    .cropped-preview-box {
-      margin-top: 10px;
-      text-align: center;
-      display: none;
-    }
-    .cropped-preview-box span {
-      display: block;
-      font-size: 0.75rem;
-      color: #666;
-      margin-bottom: 4px;
-    }
-    #croppedCanvas {
-      max-width: 100%;
-      height: 48px;
-      border: 1px solid #bbb;
-      border-radius: 4px;
-      background: #fff;
-    }
-
+    /* ステータス＆切り抜きプレビュー */
     .status {
-      margin-top: 10px;
-      font-size: 0.9rem;
+      margin-top: 8px;
+      font-size: 0.85rem;
       font-weight: bold;
       color: #555;
       text-align: center;
       min-height: 20px;
     }
-    .status.loading { color: #d93025; }
+    .status.loading { color: #1a73e8; }
+    .status.error { color: #d93025; }
+    .status.success { color: #0f9d58; }
 
-    /* 結果入力＆QR表示 */
+    .cropped-preview-box {
+      margin-top: 6px;
+      text-align: center;
+      display: none;
+    }
+    #croppedCanvas {
+      max-width: 100%;
+      height: 36px;
+      border: 1px solid #ccc;
+      border-radius: 4px;
+    }
+
+    /* 結果入力エリア */
     .result-box {
-      margin-top: 14px;
-      padding-top: 14px;
+      margin-top: 10px;
+      padding-top: 10px;
       border-top: 1px solid #eee;
     }
-    label {
-      display: block;
-      font-size: 0.8rem;
-      color: #666;
+    .filter-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
       margin-bottom: 4px;
+    }
+    .filter-row label {
+      font-size: 0.78rem;
+      color: #666;
+    }
+    .digit-toggle {
+      font-size: 0.75rem;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      color: #1a73e8;
+      font-weight: bold;
     }
     .input-row {
       display: flex;
-      gap: 8px;
+      gap: 6px;
     }
     input[type="text"] {
       flex: 1;
       padding: 10px;
-      font-size: 1.25rem;
+      font-size: 1.3rem;
       font-weight: bold;
-      letter-spacing: 1px;
+      letter-spacing: 2px;
       border: 2px solid #ccc;
       border-radius: 8px;
+      width: 100%;
+    }
+    input[type="text"]:focus {
+      border-color: #1a73e8;
+      outline: none;
     }
     .clear-btn {
       padding: 0 12px;
@@ -193,18 +241,23 @@
       border-radius: 8px;
       font-weight: bold;
       color: #444;
+      cursor: pointer;
     }
+
+    /* QRコード表示エリア */
     .qr-wrapper {
-      margin-top: 16px;
+      margin-top: 12px;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
-      min-height: 200px;
+      min-height: 190px;
       background: #fafafa;
       border-radius: 12px;
       padding: 12px;
       border: 1px dashed #ccc;
+      cursor: pointer;
+      position: relative;
     }
     #qrcode {
       background: #fff;
@@ -212,304 +265,604 @@
       border-radius: 8px;
     }
     .qr-hint {
-      margin-top: 8px;
-      font-size: 0.8rem;
-      color: #777;
+      margin-top: 6px;
+      font-size: 0.78rem;
+      color: #666;
+    }
+    .expand-badge {
+      margin-top: 6px;
+      background: #1a73e8;
+      color: #fff;
+      font-size: 0.75rem;
+      padding: 4px 10px;
+      border-radius: 12px;
+      font-weight: bold;
+      display: none;
+    }
+
+    /* 履歴エリア */
+    .history-box {
+      margin-top: 14px;
+      padding-top: 12px;
+      border-top: 1px solid #eee;
+    }
+    .history-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+    .history-title {
+      font-size: 0.85rem;
+      font-weight: bold;
+      color: #444;
+    }
+    .history-clear {
+      background: none;
+      border: none;
+      color: #d93025;
+      font-size: 0.75rem;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+    .history-list {
+      list-style: none;
+      padding: 0;
+      margin: 0;
+      max-height: 160px;
+      overflow-y: auto;
+      border: 1px solid #eee;
+      border-radius: 8px;
+    }
+    .history-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 8px 10px;
+      border-bottom: 1px solid #f0f0f0;
+      font-size: 0.9rem;
+      cursor: pointer;
+    }
+    .history-item:last-child { border-bottom: none; }
+    .history-item:active { background: #eef3fc; }
+    .history-num {
+      font-weight: bold;
+      font-family: monospace;
+      font-size: 1.05rem;
+      color: #1a73e8;
+    }
+    .history-time {
+      font-size: 0.72rem;
+      color: #888;
+    }
+
+    /* QRコード全画面拡大モーダル */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      background: #ffffff;
+      z-index: 9999;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-number {
+      font-size: 2rem;
+      font-weight: bold;
+      letter-spacing: 3px;
+      margin-bottom: 20px;
+      color: #000;
+      font-family: monospace;
+    }
+    #modalQrcode {
+      padding: 16px;
+      background: #fff;
+      border: 2px solid #eee;
+      border-radius: 12px;
+    }
+    .modal-close {
+      margin-top: 28px;
+      padding: 14px 36px;
+      background: #333;
+      color: #fff;
+      font-size: 1rem;
+      font-weight: bold;
+      border: none;
+      border-radius: 30px;
+      cursor: pointer;
     }
   </style>
 </head>
 <body>
 
 <div class="container">
-  <h1>📷 番号スキャン＆QR生成</h1>
+  <div class="header-bar">
+    <h1>📷 8桁スキャン＆QR</h1>
+    <div class="header-badges">
+      <button type="button" id="soundToggle" class="icon-toggle">🔊 音ON</button>
+      <span id="wakeBadge" class="icon-toggle" style="cursor:default;">☀️ 常時点灯</span>
+    </div>
+  </div>
 
-  <!-- パターン1：リアルタイムカメラ＋横長枠 -->
-  <div id="cameraWrapper" class="camera-wrapper">
+  <!-- カメラプレビュー＆横長枠 -->
+  <div class="camera-wrapper" id="cameraWrapper">
     <video id="video" autoplay playsinline muted></video>
     <div class="guide-overlay">
       <div class="target-box" id="targetBox">
-        <div class="target-label">枠内に番号を合わせて撮影</div>
+        <div class="target-label">緑枠に8桁の番号を合わせる</div>
       </div>
     </div>
   </div>
-  <button type="button" id="snapBtn" class="btn btn-green" style="display:none;">
+
+  <!-- ズーム・ライト操作バー -->
+  <div class="camera-controls">
+    <div class="zoom-group">
+      <span>🔍 <span id="zoomVal">1.0</span>x</span>
+      <input type="range" id="zoomSlider" min="1" max="4" step="0.1" value="1">
+    </div>
+    <button type="button" id="torchBtn" class="torch-btn">🔦 ライト</button>
+  </div>
+
+  <button type="button" id="snapBtn" class="snap-btn">
     枠内の番号を読み取る
   </button>
 
-  <!-- パターン2：GAS制限時のフォールバック（写真撮影＋横長枠スライド切り抜き） -->
-  <div id="fallbackWrapper" class="fallback-wrapper">
-    <label for="cameraInput" class="btn">カメラを起動して番号を撮影</label>
-    <input type="file" id="cameraInput" accept="image/*" capture="environment">
-
-    <div id="cropContainer" class="crop-container">
-      <canvas id="photoCanvas"></canvas>
-    </div>
-    <div id="sliderBox" class="slider-box">
-      <label for="ySlider">緑の横長枠を上下に動かして番号に合わせる：</label>
-      <input type="range" id="ySlider" min="0" max="100" value="50">
-      <button type="button" id="cropRunBtn" class="btn btn-green">この枠内の番号を読み取る</button>
-    </div>
-  </div>
-
   <div id="status" class="status">カメラを準備中...</div>
 
-  <!-- 実際に切り抜かれた画像の確認 -->
   <div id="croppedPreviewBox" class="cropped-preview-box">
-    <span>読み取り範囲（切り抜き画像）</span>
     <canvas id="croppedCanvas"></canvas>
   </div>
 
-  <!-- 読み取り結果 -->
+  <!-- 読み取り結果（8桁フィルター） -->
   <div class="result-box">
-    <label for="numberInput">読み取った番号（手動修正可）</label>
+    <div class="filter-row">
+      <label for="numberInput">認識結果（手動修正可）</label>
+      <label class="digit-toggle">
+        <input type="checkbox" id="strict8Check" checked> 8桁のみ有効
+      </label>
+    </div>
     <div class="input-row">
-      <input type="text" id="numberInput" inputmode="numeric" placeholder="例: 12345678">
+      <input type="text" id="numberInput" inputmode="numeric" maxlength="12" placeholder="8桁の番号">
       <button type="button" class="clear-btn" id="clearBtn">クリア</button>
     </div>
   </div>
 
-  <!-- QRコード出力 -->
-  <div class="qr-wrapper">
+  <!-- QRコード出力（タップで拡大） -->
+  <div class="qr-wrapper" id="qrWrapper">
     <div id="qrcode"></div>
-    <div id="qrHint" class="qr-hint">番号が入力されるとQRコードが表示されます</div>
+    <div id="qrHint" class="qr-hint">8桁の番号が読み取られるとQRコードが出ます</div>
+    <div id="expandBadge" class="expand-badge">🔍 タップして全画面拡大</div>
+  </div>
+
+  <!-- 連続スキャン履歴 -->
+  <div class="history-box">
+    <div class="history-header">
+      <span class="history-title">📋 スキャン履歴（タップで再表示）</span>
+      <button type="button" id="clearHistoryBtn" class="history-clear">履歴全削除</button>
+    </div>
+    <ul id="historyList" class="history-list"></ul>
   </div>
 </div>
 
+<!-- QRコード拡大表示モーダル -->
+<div id="qrModal" class="modal-overlay">
+  <div id="modalNumber" class="modal-number"></div>
+  <div id="modalQrcode"></div>
+  <button type="button" id="closeModalBtn" class="modal-close">閉じる</button>
+</div>
+
 <script>
-  const cameraWrapper = document.getElementById('cameraWrapper');
+  // DOM要素
   const video = document.getElementById('video');
+  const cameraWrapper = document.getElementById('cameraWrapper');
   const targetBox = document.getElementById('targetBox');
+  const zoomSlider = document.getElementById('zoomSlider');
+  const zoomVal = document.getElementById('zoomVal');
+  const torchBtn = document.getElementById('torchBtn');
   const snapBtn = document.getElementById('snapBtn');
-
-  const fallbackWrapper = document.getElementById('fallbackWrapper');
-  const cameraInput = document.getElementById('cameraInput');
-  const cropContainer = document.getElementById('cropContainer');
-  const photoCanvas = document.getElementById('photoCanvas');
-  const photoCtx = photoCanvas.getContext('2d');
-  const sliderBox = document.getElementById('sliderBox');
-  const ySlider = document.getElementById('ySlider');
-  const cropRunBtn = document.getElementById('cropRunBtn');
-
+  const statusEl = document.getElementById('status');
   const croppedPreviewBox = document.getElementById('croppedPreviewBox');
   const croppedCanvas = document.getElementById('croppedCanvas');
   const croppedCtx = croppedCanvas.getContext('2d');
 
-  const statusEl = document.getElementById('status');
+  const strict8Check = document.getElementById('strict8Check');
   const numberInput = document.getElementById('numberInput');
   const clearBtn = document.getElementById('clearBtn');
+  const qrWrapper = document.getElementById('qrWrapper');
   const qrcodeContainer = document.getElementById('qrcode');
   const qrHint = document.getElementById('qrHint');
+  const expandBadge = document.getElementById('expandBadge');
 
-  let loadedImg = null;
+  const qrModal = document.getElementById('qrModal');
+  const modalNumber = document.getElementById('modalNumber');
+  const modalQrcode = document.getElementById('modalQrcode');
+  const closeModalBtn = document.getElementById('closeModalBtn');
 
-  // QRコード更新
-  function updateQRCode(text) {
-    const cleanText = text.trim();
-    qrcodeContainer.innerHTML = '';
-    if (!cleanText) {
-      qrcodeContainer.style.display = 'none';
-      qrHint.textContent = '番号が入力されるとQRコードが表示されます';
-      return;
+  const historyListEl = document.getElementById('historyList');
+  const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+  const soundToggle = document.getElementById('soundToggle');
+  const wakeBadge = document.getElementById('wakeBadge');
+
+  // 状態変数
+  let videoTrack = null;
+  let hasHardwareZoom = false;
+  let isTorchOn = false;
+  let isSoundOn = true;
+  let currentZoom = 1.0;
+  let scanHistory = JSON.parse(localStorage.getItem('qr_scan_history_8d') || '[]');
+  let ocrWorker = null;
+
+  // ----------------------------------------
+  // 1. 画面の明るさ維持（Screen Wake Lock API）
+  // ----------------------------------------
+  let wakeLock = null;
+  async function requestWakeLock() {
+    try {
+      if ('wakeLock' in navigator) {
+        wakeLock = await navigator.wakeLock.request('screen');
+        wakeBadge.textContent = '☀️ 常時点灯中';
+        wakeBadge.classList.remove('off');
+      } else {
+        wakeBadge.style.display = 'none';
+      }
+    } catch (err) {
+      wakeBadge.classList.add('off');
     }
-    qrcodeContainer.style.display = 'block';
-    qrHint.textContent = '表示中: ' + cleanText;
-    new QRCode(qrcodeContainer, {
-      text: cleanText,
-      width: 190,
-      height: 190,
-      colorDark: "#000000",
-      colorLight: "#ffffff",
-      correctLevel: QRCode.CorrectLevel.M
-    });
   }
-  qrcodeContainer.style.display = 'none';
+  document.addEventListener('visibilitychange', () => {
+    if (wakeLock !== null && document.visibilityState === 'visible') {
+      requestWakeLock();
+    }
+  });
+  requestWakeLock();
 
-  numberInput.addEventListener('input', (e) => updateQRCode(e.target.value));
-  clearBtn.addEventListener('click', () => {
-    numberInput.value = '';
-    updateQRCode('');
-    croppedPreviewBox.style.display = 'none';
-    statusEl.textContent = 'クリアしました。';
-    statusEl.className = 'status';
+  // ----------------------------------------
+  // 2. バイブレーション＆効果音（Web Audio API）
+  // ----------------------------------------
+  soundToggle.addEventListener('click', () => {
+    isSoundOn = !isSoundOn;
+    soundToggle.textContent = isSoundOn ? '🔊 音ON' : '🔇 音OFF';
+    soundToggle.classList.toggle('off', !isSoundOn);
   });
 
-  // 切り抜いたCanvasに対してコントラスト強調＋OCR実行
-  async function runOCROnCroppedCanvas() {
-    croppedPreviewBox.style.display = 'block';
-    const w = croppedCanvas.width;
-    const h = croppedCanvas.height;
-
-    const imgData = croppedCtx.getImageData(0, 0, w, h);
-    const data = imgData.data;
-    for (let i = 0; i < data.length; i += 4) {
-      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const contrast = 1.6;
-      let adj = (gray - 128) * contrast + 128;
-      adj = Math.max(0, Math.min(255, adj));
-      data[i] = data[i + 1] = data[i + 2] = adj;
+  function feedbackSuccess() {
+    // バイブレーション（対応端末のみ）
+    if (navigator.vibrate) {
+      navigator.vibrate([80, 50, 80]);
     }
-    croppedCtx.putImageData(imgData, 0, 0);
-
-    statusEl.textContent = '枠内の数字を解析中...';
-    statusEl.className = 'status loading';
-
+    // 効果音（「ピポッ♪」）
+    if (!isSoundOn) return;
     try {
-      const worker = await Tesseract.createWorker('eng');
-      await worker.setParameters({
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(880, ctx.currentTime); // ラ
+      osc.frequency.setValueAtTime(1318.5, ctx.currentTime + 0.08); // ミ
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.25);
+    } catch (e) {}
+  }
+
+  function feedbackError() {
+    if (navigator.vibrate) navigator.vibrate(200);
+    if (!isSoundOn) return;
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(220, ctx.currentTime);
+      gain.gain.setValueAtTime(0.1, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.2);
+    } catch (e) {}
+  }
+
+  // ----------------------------------------
+  // 3. カメラ初期化＆ズーム・ライト制御
+  // ----------------------------------------
+  async function initCamera() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: 'environment',
+          width: { ideal: 1920 },
+          height: { ideal: 1080 }
+        },
+        audio: false
+      });
+      video.srcObject = stream;
+      videoTrack = stream.getVideoTracks()[0];
+
+      // ハードウェアのズーム・ライト対応確認
+      if (videoTrack && videoTrack.getCapabilities) {
+        const caps = videoTrack.getCapabilities();
+        if (caps.zoom) {
+          hasHardwareZoom = true;
+          zoomSlider.min = caps.zoom.min || 1;
+          zoomSlider.max = Math.min(caps.zoom.max || 4, 5);
+          zoomSlider.step = caps.zoom.step || 0.1;
+          zoomSlider.value = caps.zoom.min || 1;
+        }
+        if (!caps.torch) {
+          torchBtn.style.opacity = '0.5';
+          torchBtn.title = 'この端末/ブラウザはライト制御非対応です';
+        }
+      }
+
+      statusEl.textContent = '準備完了！緑の枠に8桁の番号を合わせてください';
+      statusEl.className = 'status';
+
+      // OCRワーカーを事前起動して2回目以降を高速化
+      ocrWorker = await Tesseract.createWorker('eng');
+      await ocrWorker.setParameters({
         tessedit_char_whitelist: '0123456789',
         tessedit_pageseg_mode: '7'
       });
-      const ret = await worker.recognize(croppedCanvas);
-      await worker.terminate();
-
-      const digits = ret.data.text.replace(/[^0-9]/g, '');
-      if (digits) {
-        numberInput.value = digits;
-        updateQRCode(digits);
-        statusEl.textContent = '✅ 読み取り完了！';
-        statusEl.className = 'status';
-      } else {
-        statusEl.textContent = '⚠️ 数字を認識できませんでした。枠内に大きく収めてください。';
-        statusEl.className = 'status loading';
-      }
     } catch (err) {
-      statusEl.textContent = '❌ 解析エラー: ' + err.message;
-      statusEl.className = 'status loading';
+      statusEl.textContent = 'カメラを起動できませんでした: ' + err.message;
+      statusEl.className = 'status error';
     }
   }
 
-  // フォールバックモード切り替え
-  function switchToFallbackMode(reason) {
-    cameraWrapper.style.display = 'none';
-    snapBtn.style.display = 'none';
-    fallbackWrapper.style.display = 'flex';
-    statusEl.textContent = reason || '下のボタンを押してカメラを起動してください';
-  }
+  // ズームスライダー操作（ハードウェアズーム優先、非対応ならデジタルズーム）
+  zoomSlider.addEventListener('input', async (e) => {
+    currentZoom = parseFloat(e.target.value);
+    zoomVal.textContent = currentZoom.toFixed(1);
 
-  // 1. リアルタイムカメラ起動（2秒応答がなければ自動切り替え）
-  async function initCamera() {
-    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      switchToFallbackMode('ボタンを押してカメラを起動してください');
-      return;
-    }
-
-    let isResolved = false;
-    const timeoutId = setTimeout(() => {
-      if (!isResolved) {
-        isResolved = true;
-        switchToFallbackMode('ボタンを押してカメラを起動してください');
-      }
-    }, 2000);
-
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
-        audio: false
-      });
-
-      if (isResolved) {
-        stream.getTracks().forEach(track => track.stop());
+    if (hasHardwareZoom && videoTrack) {
+      try {
+        await videoTrack.applyConstraints({ advanced: [{ zoom: currentZoom }] });
         return;
-      }
-
-      isResolved = true;
-      clearTimeout(timeoutId);
-      video.srcObject = stream;
-      cameraWrapper.style.display = 'block';
-      snapBtn.style.display = 'flex';
-      statusEl.textContent = '緑の横長枠に番号を合わせてボタンを押してください';
-    } catch (err) {
-      if (!isResolved) {
-        isResolved = true;
-        clearTimeout(timeoutId);
-        switchToFallbackMode('ボタンを押してカメラを起動してください');
-      }
+      } catch (err) {}
     }
-  }
+    // ハードウェア非対応（iPhone Safari等）の場合は映像を拡大表示
+    video.style.transform = `scale(${currentZoom})`;
+  });
 
-  // リアルタイムカメラの横長枠内を切り抜いてOCR
-  snapBtn.addEventListener('click', () => {
+  // ライト（フラッシュ）切り替え
+  torchBtn.addEventListener('click', async () => {
+    if (!videoTrack) return;
+    isTorchOn = !isTorchOn;
+    try {
+      await videoTrack.applyConstraints({
+        advanced: [{ torch: isTorchOn }]
+      });
+      torchBtn.classList.toggle('active', isTorchOn);
+      torchBtn.textContent = isTorchOn ? '🔦 点灯中' : '🔦 ライト';
+    } catch (err) {
+      isTorchOn = false;
+      alert('お使いのブラウザ/端末ではライトの制御に対応していません。');
+    }
+  });
+
+  // ----------------------------------------
+  // 4. 読み取り＆8桁フィルター処理
+  // ----------------------------------------
+  snapBtn.addEventListener('click', async () => {
     const vW = video.videoWidth;
     const vH = video.videoHeight;
     if (!vW || !vH) return;
 
+    snapBtn.disabled = true;
+    statusEl.textContent = '番号を解析中...';
+    statusEl.className = 'status loading';
+
+    // 表示領域とビデオ解像度の比率計算（デジタルズーム倍率も考慮）
     const rect = cameraWrapper.getBoundingClientRect();
     const boxRect = targetBox.getBoundingClientRect();
 
-    const scale = Math.max(rect.width / vW, rect.height / vH);
-    const dispW = vW * scale;
-    const dispH = vH * scale;
+    const baseScale = Math.max(rect.width / vW, rect.height / vH);
+    const effectiveScale = hasHardwareZoom ? baseScale : baseScale * currentZoom;
+
+    const dispW = vW * effectiveScale;
+    const dispH = vH * effectiveScale;
     const offsetX = (dispW - rect.width) / 2;
     const offsetY = (dispH - rect.height) / 2;
 
-    const cropX = ((boxRect.left - rect.left) + offsetX) / scale;
-    const cropY = ((boxRect.top - rect.top) + offsetY) / scale;
-    const cropW = boxRect.width / scale;
-    const cropH = boxRect.height / scale;
+    const cropX = ((boxRect.left - rect.left) + offsetX) / effectiveScale;
+    const cropY = ((boxRect.top - rect.top) + offsetY) / effectiveScale;
+    const cropW = boxRect.width / effectiveScale;
+    const cropH = boxRect.height / effectiveScale;
 
     croppedCanvas.width = cropW;
     croppedCanvas.height = cropH;
     croppedCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
 
-    runOCROnCroppedCanvas();
+    // コントラスト強調＆二値化風処理
+    const imgData = croppedCtx.getImageData(0, 0, cropW, cropH);
+    const data = imgData.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      const contrast = 1.7;
+      let adj = (gray - 128) * contrast + 128;
+      adj = Math.max(0, Math.min(255, adj));
+      data[i] = data[i + 1] = data[i + 2] = adj;
+    }
+    croppedCtx.putImageData(imgData, 0, 0);
+    croppedPreviewBox.style.display = 'block';
+
+    try {
+      if (!ocrWorker) {
+        ocrWorker = await Tesseract.createWorker('eng');
+        await ocrWorker.setParameters({
+          tessedit_char_whitelist: '0123456789',
+          tessedit_pageseg_mode: '7'
+        });
+      }
+
+      const ret = await ocrWorker.recognize(croppedCanvas);
+      const rawDigits = ret.data.text.replace(/[^0-9]/g, '');
+
+      // 8桁フィルター判定
+      let finalNumber = '';
+      if (strict8Check.checked) {
+        // 連続した8桁を探す、または全体が8桁なら採用
+        const match8 = rawDigits.match(/\d{8}/);
+        if (match8) {
+          finalNumber = match8[0];
+        }
+      } else {
+        finalNumber = rawDigits;
+      }
+
+      if (finalNumber) {
+        numberInput.value = finalNumber;
+        updateQRCode(finalNumber);
+        addHistory(finalNumber);
+        feedbackSuccess();
+        statusEl.textContent = `✅ 読み取り成功（${finalNumber}）！続けて次をスキャンできます`;
+        statusEl.className = 'status success';
+      } else {
+        feedbackError();
+        if (rawDigits.length > 0) {
+          statusEl.textContent = `⚠️ 「${rawDigits}」(${rawDigits.length}桁)と認識されました。8桁になりません。`;
+        } else {
+          statusEl.textContent = '⚠️ 数字を読み取れませんでした。ズームやライトをお試しください。';
+        }
+        statusEl.className = 'status error';
+      }
+    } catch (err) {
+      feedbackError();
+      statusEl.textContent = '❌ 解析エラー: ' + err.message;
+      statusEl.className = 'status error';
+    } finally {
+      snapBtn.disabled = false;
+    }
   });
 
-  // フォールバック用：撮影した写真に横長枠を描画
-  function drawFallbackWithBox() {
-    if (!loadedImg) return;
-    const w = photoCanvas.width;
-    const h = photoCanvas.height;
-    photoCtx.drawImage(loadedImg, 0, 0, w, h);
+  // ----------------------------------------
+  // 5. QRコード生成＆全画面拡大モーダル
+  // ----------------------------------------
+  let currentQRText = '';
 
-    photoCtx.fillStyle = 'rgba(0, 0, 0, 0.5)';
-    photoCtx.fillRect(0, 0, w, h);
+  function updateQRCode(text) {
+    const cleanText = text.trim();
+    currentQRText = cleanText;
+    qrcodeContainer.innerHTML = '';
 
-    const boxW = w * 0.84;
-    const boxH = Math.max(44, h * 0.16);
-    const boxX = (w - boxW) / 2;
-    const maxY = h - boxH;
-    const boxY = (ySlider.value / 100) * maxY;
+    if (!cleanText) {
+      qrcodeContainer.style.display = 'none';
+      expandBadge.style.display = 'none';
+      qrHint.textContent = '8桁の番号が読み取られるとQRコードが出ます';
+      return;
+    }
 
-    photoCtx.drawImage(loadedImg, boxX, boxY, boxW, boxH, boxX, boxY, boxW, boxH);
+    qrcodeContainer.style.display = 'block';
+    expandBadge.style.display = 'inline-block';
+    qrHint.textContent = '表示中の番号: ' + cleanText;
 
-    photoCtx.strokeStyle = '#00e676';
-    photoCtx.lineWidth = 3;
-    photoCtx.strokeRect(boxX, boxY, boxW, boxH);
-
-    croppedCanvas.width = boxW;
-    croppedCanvas.height = boxH;
-    croppedCtx.drawImage(loadedImg, boxX, boxY, boxW, boxH, 0, 0, boxW, boxH);
+    new QRCode(qrcodeContainer, {
+      text: cleanText,
+      width: 170,
+      height: 170,
+      colorDark: "#000000",
+      colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.M
+    });
   }
 
-  cameraInput.addEventListener('change', (e) => {
-    const file = e.target.files[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = (ev) => {
-      const img = new Image();
-      img.onload = () => {
-        const maxW = 800;
-        const scale = img.width > maxW ? maxW / img.width : 1;
-        photoCanvas.width = img.width * scale;
-        photoCanvas.height = img.height * scale;
-        loadedImg = img;
+  qrcodeContainer.style.display = 'none';
 
-        cropContainer.style.display = 'block';
-        sliderBox.style.display = 'block';
-        ySlider.value = 50;
-        drawFallbackWithBox();
-        runOCROnCroppedCanvas();
-      };
-      img.src = ev.target.result;
-    };
-    reader.readAsDataURL(file);
-    cameraInput.value = '';
+  // 手動入力時もリアルタイム更新（8桁なら履歴にも追加）
+  numberInput.addEventListener('input', (e) => {
+    const val = e.target.value.replace(/[^0-9]/g, '');
+    updateQRCode(val);
+    if (val.length === 8) {
+      addHistory(val);
+    }
   });
 
-  ySlider.addEventListener('input', drawFallbackWithBox);
-  cropRunBtn.addEventListener('click', runOCROnCroppedCanvas);
+  clearBtn.addEventListener('click', () => {
+    numberInput.value = '';
+    updateQRCode('');
+    croppedPreviewBox.style.display = 'none';
+    statusEl.textContent = 'クリアしました。次の番号をスキャンできます。';
+    statusEl.className = 'status';
+  });
 
-  // 起動時にカメラ初期化を実行
+  // QR枠タップで全画面拡大表示
+  qrWrapper.addEventListener('click', () => {
+    if (!currentQRText) return;
+    modalNumber.textContent = currentQRText;
+    modalQrcode.innerHTML = '';
+    const size = Math.min(window.innerWidth - 80, 300);
+    new QRCode(modalQrcode, {
+      text: currentQRText,
+      width: size,
+      height: size,
+      colorDark: "#000000",
+      colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.M
+    });
+    qrModal.style.display = 'flex';
+  });
+
+  closeModalBtn.addEventListener('click', () => {
+    qrModal.style.display = 'none';
+  });
+
+  // ----------------------------------------
+  // 6. 連続スキャン＆履歴保存（LocalStorage）
+  // ----------------------------------------
+  function renderHistory() {
+    historyListEl.innerHTML = '';
+    if (scanHistory.length === 0) {
+      historyListEl.innerHTML = '<li class="history-item" style="color:#999; justify-content:center;">履歴はまだありません</li>';
+      return;
+    }
+    scanHistory.forEach((item) => {
+      const li = document.createElement('li');
+      li.className = 'history-item';
+      li.innerHTML = `
+        <span class="history-num">${item.number}</span>
+        <span class="history-time">${item.time}</span>
+      `;
+      li.addEventListener('click', () => {
+        numberInput.value = item.number;
+        updateQRCode(item.number);
+        statusEl.textContent = `履歴から「${item.number}」を呼び出しました`;
+        statusEl.className = 'status';
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      });
+      historyListEl.appendChild(li);
+    });
+  }
+
+  function addHistory(number) {
+    // 直前とまったく同じ番号なら重複登録しない
+    if (scanHistory.length > 0 && scanHistory[0].number === number) {
+      return;
+    }
+    const now = new Date();
+    const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
+
+    scanHistory.unshift({ number, time: timeStr });
+    if (scanHistory.length > 30) scanHistory.pop(); // 最大30件保持
+    localStorage.setItem('qr_scan_history_8d', JSON.stringify(scanHistory));
+    renderHistory();
+  }
+
+  clearHistoryBtn.addEventListener('click', () => {
+    if (confirm('スキャン履歴をすべて削除しますか？')) {
+      scanHistory = [];
+      localStorage.removeItem('qr_scan_history_8d');
+      renderHistory();
+    }
+  });
+
+  // 起動実行
+  renderHistory();
   initCamera();
 </script>
 
