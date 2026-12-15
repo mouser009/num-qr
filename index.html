@@ -11,6 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="EV開錠QR">
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%231a73e8'/%3E%3Crect x='110' y='110' width='110' height='110' rx='16' fill='none' stroke='%23ffffff' stroke-width='26'/%3E%3Crect x='292' y='110' width='110' height='110' rx='16' fill='none' stroke='%23ffffff' stroke-width='26'/%3E%3Crect x='110' y='292' width='110' height='110' rx='16' fill='none' stroke='%23ffffff' stroke-width='26'/%3E%3Cpath d='M330 270 L280 355 H335 L315 430 L395 335 H340 Z' fill='%2300e676'/%3E%3C/svg%3E">
+
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
@@ -292,7 +293,7 @@
       display: none;
     }
 
-    /* 履歴エリア */
+    /* 履歴エリア（最大5件） */
     .history-box {
       margin-top: 14px;
       padding-top: 12px;
@@ -321,8 +322,6 @@
       list-style: none;
       padding: 0;
       margin: 0;
-      max-height: 160px;
-      overflow-y: auto;
       border: 1px solid #eee;
       border-radius: 8px;
     }
@@ -384,6 +383,59 @@
       border: none;
       border-radius: 30px;
       cursor: pointer;
+    }
+
+    /* URLが出ない独自確認ダイアログ */
+    .confirm-overlay {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: 10000;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .confirm-dialog {
+      background: #fff;
+      width: 100%;
+      max-width: 320px;
+      border-radius: 16px;
+      padding: 20px;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.2);
+      text-align: center;
+    }
+    .confirm-title {
+      font-size: 1rem;
+      font-weight: bold;
+      color: #222;
+      margin-bottom: 8px;
+    }
+    .confirm-message {
+      font-size: 0.88rem;
+      color: #555;
+      margin-bottom: 20px;
+    }
+    .confirm-actions {
+      display: flex;
+      gap: 10px;
+    }
+    .confirm-btn {
+      flex: 1;
+      padding: 11px;
+      border: none;
+      border-radius: 10px;
+      font-size: 0.9rem;
+      font-weight: bold;
+      cursor: pointer;
+    }
+    .confirm-btn.cancel {
+      background: #f1f3f4;
+      color: #444;
+    }
+    .confirm-btn.danger {
+      background: #d93025;
+      color: #fff;
     }
   </style>
 </head>
@@ -448,10 +500,10 @@
     <div id="expandBadge" class="expand-badge">🔍 タップして全画面拡大</div>
   </div>
 
-  <!-- 連続スキャン履歴 -->
+  <!-- 連続スキャン履歴（最大5件） -->
   <div class="history-box">
     <div class="history-header">
-      <span class="history-title">📋 スキャン履歴（タップで再表示）</span>
+      <span class="history-title">📋 スキャン履歴（最新5件・タップで再表示）</span>
       <button type="button" id="clearHistoryBtn" class="history-clear">履歴全削除</button>
     </div>
     <ul id="historyList" class="history-list"></ul>
@@ -463,6 +515,18 @@
   <div id="modalNumber" class="modal-number"></div>
   <div id="modalQrcode"></div>
   <button type="button" id="closeModalBtn" class="modal-close">閉じる</button>
+</div>
+
+<!-- 独自確認ダイアログ（URL非表示） -->
+<div id="confirmOverlay" class="confirm-overlay">
+  <div class="confirm-dialog">
+    <div class="confirm-title">履歴の削除</div>
+    <div class="confirm-message">スキャン履歴をすべて削除しますか？</div>
+    <div class="confirm-actions">
+      <button type="button" id="confirmCancelBtn" class="confirm-btn cancel">キャンセル</button>
+      <button type="button" id="confirmOkBtn" class="confirm-btn danger">削除する</button>
+    </div>
+  </div>
 </div>
 
 <script>
@@ -494,11 +558,19 @@
 
   const historyListEl = document.getElementById('historyList');
   const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+  const confirmOverlay = document.getElementById('confirmOverlay');
+  const confirmCancelBtn = document.getElementById('confirmCancelBtn');
+  const confirmOkBtn = document.getElementById('confirmOkBtn');
+
   const soundToggle = document.getElementById('soundToggle');
   const wakeBadge = document.getElementById('wakeBadge');
 
-  // 保存されたズーム倍率を読み込み（未保存なら初期値 2.0）
+  // 設定定数
+  const MAX_HISTORY = 5;
   const ZOOM_STORAGE_KEY = 'omakase_ev_saved_zoom';
+  const HISTORY_STORAGE_KEY = 'qr_scan_history_8d';
+
+  // 保存されたズーム倍率を読み込み（未保存なら初期値 2.0）
   const savedZoomRaw = localStorage.getItem(ZOOM_STORAGE_KEY);
   let currentZoom = savedZoomRaw ? parseFloat(savedZoomRaw) : 2.0;
 
@@ -507,7 +579,12 @@
   let hasHardwareZoom = false;
   let isTorchOn = false;
   let isSoundOn = true;
-  let scanHistory = JSON.parse(localStorage.getItem('qr_scan_history_8d') || '[]');
+  let scanHistory = JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) || '[]');
+  // 既に5件を超えて保存されていた場合は最新5件に整理
+  if (scanHistory.length > MAX_HISTORY) {
+    scanHistory = scanHistory.slice(0, MAX_HISTORY);
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(scanHistory));
+  }
   let ocrWorker = null;
 
   // ----------------------------------------
@@ -614,7 +691,6 @@
       video.srcObject = stream;
       videoTrack = stream.getVideoTracks()[0];
 
-      // ハードウェアのズーム・ライト対応確認
       let minZ = 1;
       let maxZ = 4;
       if (videoTrack && videoTrack.getCapabilities) {
@@ -633,7 +709,6 @@
         }
       }
 
-      // 前回記憶したズーム倍率（初回は2.0）を安全な範囲に収めて適用
       const targetZoom = Math.max(minZ, Math.min(maxZ, currentZoom));
       await applyZoomLevel(targetZoom);
 
@@ -651,12 +726,10 @@
     }
   }
 
-  // ズームスライダー操作時に倍率を適用＆保存
   zoomSlider.addEventListener('input', (e) => {
     applyZoomLevel(parseFloat(e.target.value));
   });
 
-  // ライト（フラッシュ）切り替え
   torchBtn.addEventListener('click', async () => {
     if (!videoTrack) return;
     isTorchOn = !isTorchOn;
@@ -834,7 +907,7 @@
   });
 
   // ----------------------------------------
-  // 6. 連続スキャン＆履歴保存（LocalStorage）
+  // 6. 連続スキャン＆履歴保存（最大5件・独自確認ダイアログ）
   // ----------------------------------------
   function renderHistory() {
     historyListEl.innerHTML = '';
@@ -868,29 +941,51 @@
     const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
 
     scanHistory.unshift({ number, time: timeStr });
-    if (scanHistory.length > 30) scanHistory.pop();
-    localStorage.setItem('qr_scan_history_8d', JSON.stringify(scanHistory));
+    // 最大5件を超えたら古いものから自動削除
+    while (scanHistory.length > MAX_HISTORY) {
+      scanHistory.pop();
+    }
+    localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(scanHistory));
     renderHistory();
   }
 
+  // 「履歴全削除」ボタン押下時：独自ダイアログを表示
   clearHistoryBtn.addEventListener('click', () => {
-    if (confirm('スキャン履歴をすべて削除しますか？')) {
-      scanHistory = [];
-      localStorage.removeItem('qr_scan_history_8d');
-      renderHistory();
+    if (scanHistory.length === 0) return;
+    confirmOverlay.style.display = 'flex';
+  });
+
+  // ダイアログ「キャンセル」
+  confirmCancelBtn.addEventListener('click', () => {
+    confirmOverlay.style.display = 'none';
+  });
+
+  // ダイアログ「削除する」
+  confirmOkBtn.addEventListener('click', () => {
+    scanHistory = [];
+    localStorage.removeItem(HISTORY_STORAGE_KEY);
+    renderHistory();
+    confirmOverlay.style.display = 'none';
+    statusEl.textContent = 'スキャン履歴を削除しました。';
+    statusEl.className = 'status';
+  });
+
+  // 背景タップでもダイアログを閉じる
+  confirmOverlay.addEventListener('click', (e) => {
+    if (e.target === confirmOverlay) {
+      confirmOverlay.style.display = 'none';
     }
   });
 
-// 起動実行
+  // 起動実行
   renderHistory();
   initCamera();
 
-  // Service Worker（オフライン・高速起動キャッシュ）の登録
+  // Service Worker登録
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
       navigator.serviceWorker.register('./sw.js')
-        .then((reg) => console.log('Service Worker registered:', reg.scope))
-        .catch((err) => console.log('Service Worker registration failed:', err));
+        .catch((err) => console.log('SW registration failed:', err));
     });
   }
 </script>
