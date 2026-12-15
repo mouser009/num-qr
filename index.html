@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>8桁番号スキャン＆QR生成</title>
+  <title>おまかせEV_開錠コードQR化</title>
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
   <style>
@@ -34,24 +34,29 @@
       display: flex;
       justify-content: space-between;
       align-items: center;
+      gap: 6px;
       margin-bottom: 10px;
     }
     h1 {
-      font-size: 1.05rem;
+      font-size: 0.95rem;
       margin: 0;
       color: #1a73e8;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
     }
     .header-badges {
       display: flex;
-      gap: 6px;
+      gap: 4px;
+      flex-shrink: 0;
     }
     .icon-toggle {
       background: #eef3fc;
       border: 1px solid #d2e3fc;
       color: #1a73e8;
       border-radius: 8px;
-      padding: 4px 8px;
-      font-size: 0.75rem;
+      padding: 4px 7px;
+      font-size: 0.72rem;
       font-weight: bold;
       cursor: pointer;
     }
@@ -379,7 +384,7 @@
 
 <div class="container">
   <div class="header-bar">
-    <h1>📷 8桁スキャン＆QR</h1>
+    <h1>📷 おまかせEV_開錠コードQR化</h1>
     <div class="header-badges">
       <button type="button" id="soundToggle" class="icon-toggle">🔊 音ON</button>
       <span id="wakeBadge" class="icon-toggle" style="cursor:default;">☀️ 常時点灯</span>
@@ -391,7 +396,7 @@
     <video id="video" autoplay playsinline muted></video>
     <div class="guide-overlay">
       <div class="target-box" id="targetBox">
-        <div class="target-label">緑枠に8桁の番号を合わせる</div>
+        <div class="target-label">緑枠に8桁の開錠コードを合わせる</div>
       </div>
     </div>
   </div>
@@ -399,14 +404,14 @@
   <!-- ズーム・ライト操作バー -->
   <div class="camera-controls">
     <div class="zoom-group">
-      <span>🔍 <span id="zoomVal">1.0</span>x</span>
-      <input type="range" id="zoomSlider" min="1" max="4" step="0.1" value="1">
+      <span>🔍 <span id="zoomVal">2.0</span>x</span>
+      <input type="range" id="zoomSlider" min="1" max="4" step="0.1" value="2">
     </div>
     <button type="button" id="torchBtn" class="torch-btn">🔦 ライト</button>
   </div>
 
   <button type="button" id="snapBtn" class="snap-btn">
-    枠内の番号を読み取る
+    枠内の開錠コードを読み取る
   </button>
 
   <div id="status" class="status">カメラを準備中...</div>
@@ -424,7 +429,7 @@
       </label>
     </div>
     <div class="input-row">
-      <input type="text" id="numberInput" inputmode="numeric" maxlength="12" placeholder="8桁の番号">
+      <input type="text" id="numberInput" inputmode="numeric" maxlength="12" placeholder="8桁の開錠コード">
       <button type="button" class="clear-btn" id="clearBtn">クリア</button>
     </div>
   </div>
@@ -432,7 +437,7 @@
   <!-- QRコード出力（タップで拡大） -->
   <div class="qr-wrapper" id="qrWrapper">
     <div id="qrcode"></div>
-    <div id="qrHint" class="qr-hint">8桁の番号が読み取られるとQRコードが出ます</div>
+    <div id="qrHint" class="qr-hint">8桁のコードが読み取られるとQRコードが出ます</div>
     <div id="expandBadge" class="expand-badge">🔍 タップして全画面拡大</div>
   </div>
 
@@ -485,12 +490,16 @@
   const soundToggle = document.getElementById('soundToggle');
   const wakeBadge = document.getElementById('wakeBadge');
 
+  // 保存されたズーム倍率を読み込み（未保存なら初期値 2.0）
+  const ZOOM_STORAGE_KEY = 'omakase_ev_saved_zoom';
+  const savedZoomRaw = localStorage.getItem(ZOOM_STORAGE_KEY);
+  let currentZoom = savedZoomRaw ? parseFloat(savedZoomRaw) : 2.0;
+
   // 状態変数
   let videoTrack = null;
   let hasHardwareZoom = false;
   let isTorchOn = false;
   let isSoundOn = true;
-  let currentZoom = 1.0;
   let scanHistory = JSON.parse(localStorage.getItem('qr_scan_history_8d') || '[]');
   let ocrWorker = null;
 
@@ -528,19 +537,17 @@
   });
 
   function feedbackSuccess() {
-    // バイブレーション（対応端末のみ）
     if (navigator.vibrate) {
       navigator.vibrate([80, 50, 80]);
     }
-    // 効果音（「ピポッ♪」）
     if (!isSoundOn) return;
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
-      osc.frequency.setValueAtTime(880, ctx.currentTime); // ラ
-      osc.frequency.setValueAtTime(1318.5, ctx.currentTime + 0.08); // ミ
+      osc.frequency.setValueAtTime(880, ctx.currentTime);
+      osc.frequency.setValueAtTime(1318.5, ctx.currentTime + 0.08);
       gain.gain.setValueAtTime(0.15, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.25);
       osc.connect(gain);
@@ -569,8 +576,24 @@
   }
 
   // ----------------------------------------
-  // 3. カメラ初期化＆ズーム・ライト制御
+  // 3. カメラ初期化＆ズーム記憶・復元・ライト制御
   // ----------------------------------------
+  async function applyZoomLevel(zoomValue) {
+    currentZoom = zoomValue;
+    zoomSlider.value = zoomValue;
+    zoomVal.textContent = zoomValue.toFixed(1);
+    localStorage.setItem(ZOOM_STORAGE_KEY, zoomValue.toString());
+
+    if (hasHardwareZoom && videoTrack) {
+      try {
+        await videoTrack.applyConstraints({ advanced: [{ zoom: zoomValue }] });
+        video.style.transform = 'scale(1)';
+        return;
+      } catch (err) {}
+    }
+    video.style.transform = `scale(${zoomValue})`;
+  }
+
   async function initCamera() {
     try {
       const stream = await navigator.mediaDevices.getUserMedia({
@@ -585,14 +608,17 @@
       videoTrack = stream.getVideoTracks()[0];
 
       // ハードウェアのズーム・ライト対応確認
+      let minZ = 1;
+      let maxZ = 4;
       if (videoTrack && videoTrack.getCapabilities) {
         const caps = videoTrack.getCapabilities();
         if (caps.zoom) {
           hasHardwareZoom = true;
-          zoomSlider.min = caps.zoom.min || 1;
-          zoomSlider.max = Math.min(caps.zoom.max || 4, 5);
+          minZ = caps.zoom.min || 1;
+          maxZ = Math.min(caps.zoom.max || 4, 5);
+          zoomSlider.min = minZ;
+          zoomSlider.max = maxZ;
           zoomSlider.step = caps.zoom.step || 0.1;
-          zoomSlider.value = caps.zoom.min || 1;
         }
         if (!caps.torch) {
           torchBtn.style.opacity = '0.5';
@@ -600,10 +626,13 @@
         }
       }
 
-      statusEl.textContent = '準備完了！緑の枠に8桁の番号を合わせてください';
+      // 前回記憶したズーム倍率（初回は2.0）を安全な範囲に収めて適用
+      const targetZoom = Math.max(minZ, Math.min(maxZ, currentZoom));
+      await applyZoomLevel(targetZoom);
+
+      statusEl.textContent = '準備完了！緑枠に8桁の開錠コードを合わせてください';
       statusEl.className = 'status';
 
-      // OCRワーカーを事前起動して2回目以降を高速化
       ocrWorker = await Tesseract.createWorker('eng');
       await ocrWorker.setParameters({
         tessedit_char_whitelist: '0123456789',
@@ -615,19 +644,9 @@
     }
   }
 
-  // ズームスライダー操作（ハードウェアズーム優先、非対応ならデジタルズーム）
-  zoomSlider.addEventListener('input', async (e) => {
-    currentZoom = parseFloat(e.target.value);
-    zoomVal.textContent = currentZoom.toFixed(1);
-
-    if (hasHardwareZoom && videoTrack) {
-      try {
-        await videoTrack.applyConstraints({ advanced: [{ zoom: currentZoom }] });
-        return;
-      } catch (err) {}
-    }
-    // ハードウェア非対応（iPhone Safari等）の場合は映像を拡大表示
-    video.style.transform = `scale(${currentZoom})`;
+  // ズームスライダー操作時に倍率を適用＆保存
+  zoomSlider.addEventListener('input', (e) => {
+    applyZoomLevel(parseFloat(e.target.value));
   });
 
   // ライト（フラッシュ）切り替え
@@ -655,10 +674,9 @@
     if (!vW || !vH) return;
 
     snapBtn.disabled = true;
-    statusEl.textContent = '番号を解析中...';
+    statusEl.textContent = '開錠コードを解析中...';
     statusEl.className = 'status loading';
 
-    // 表示領域とビデオ解像度の比率計算（デジタルズーム倍率も考慮）
     const rect = cameraWrapper.getBoundingClientRect();
     const boxRect = targetBox.getBoundingClientRect();
 
@@ -679,7 +697,7 @@
     croppedCanvas.height = cropH;
     croppedCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
 
-    // コントラスト強調＆二値化風処理
+    // コントラスト強調
     const imgData = croppedCtx.getImageData(0, 0, cropW, cropH);
     const data = imgData.data;
     for (let i = 0; i < data.length; i += 4) {
@@ -704,10 +722,8 @@
       const ret = await ocrWorker.recognize(croppedCanvas);
       const rawDigits = ret.data.text.replace(/[^0-9]/g, '');
 
-      // 8桁フィルター判定
       let finalNumber = '';
       if (strict8Check.checked) {
-        // 連続した8桁を探す、または全体が8桁なら採用
         const match8 = rawDigits.match(/\d{8}/);
         if (match8) {
           finalNumber = match8[0];
@@ -754,13 +770,13 @@
     if (!cleanText) {
       qrcodeContainer.style.display = 'none';
       expandBadge.style.display = 'none';
-      qrHint.textContent = '8桁の番号が読み取られるとQRコードが出ます';
+      qrHint.textContent = '8桁のコードが読み取られるとQRコードが出ます';
       return;
     }
 
     qrcodeContainer.style.display = 'block';
     expandBadge.style.display = 'inline-block';
-    qrHint.textContent = '表示中の番号: ' + cleanText;
+    qrHint.textContent = '表示中のコード: ' + cleanText;
 
     new QRCode(qrcodeContainer, {
       text: cleanText,
@@ -774,7 +790,6 @@
 
   qrcodeContainer.style.display = 'none';
 
-  // 手動入力時もリアルタイム更新（8桁なら履歴にも追加）
   numberInput.addEventListener('input', (e) => {
     const val = e.target.value.replace(/[^0-9]/g, '');
     updateQRCode(val);
@@ -787,11 +802,10 @@
     numberInput.value = '';
     updateQRCode('');
     croppedPreviewBox.style.display = 'none';
-    statusEl.textContent = 'クリアしました。次の番号をスキャンできます。';
+    statusEl.textContent = 'クリアしました。次のコードをスキャンできます。';
     statusEl.className = 'status';
   });
 
-  // QR枠タップで全画面拡大表示
   qrWrapper.addEventListener('click', () => {
     if (!currentQRText) return;
     modalNumber.textContent = currentQRText;
@@ -840,7 +854,6 @@
   }
 
   function addHistory(number) {
-    // 直前とまったく同じ番号なら重複登録しない
     if (scanHistory.length > 0 && scanHistory[0].number === number) {
       return;
     }
@@ -848,7 +861,7 @@
     const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
 
     scanHistory.unshift({ number, time: timeStr });
-    if (scanHistory.length > 30) scanHistory.pop(); // 最大30件保持
+    if (scanHistory.length > 30) scanHistory.pop();
     localStorage.setItem('qr_scan_history_8d', JSON.stringify(scanHistory));
     renderHistory();
   }
