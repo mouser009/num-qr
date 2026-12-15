@@ -1,0 +1,517 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <title>番号スキャン＆QR生成</title>
+  <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    body {
+      margin: 0;
+      padding: 12px;
+      background-color: #f4f6f9;
+      color: #333;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    .container {
+      width: 100%;
+      max-width: 480px;
+      background: #fff;
+      border-radius: 16px;
+      padding: 16px;
+      box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08);
+    }
+    h1 {
+      font-size: 1.15rem;
+      text-align: center;
+      margin: 0 0 12px 0;
+      color: #1a73e8;
+    }
+
+    /* リアルタイムカメラ領域 */
+    .camera-wrapper {
+      position: relative;
+      width: 100%;
+      height: 240px;
+      background: #000;
+      border-radius: 12px;
+      overflow: hidden;
+      display: none;
+    }
+    video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    /* 中央の横長ガイド枠 */
+    .guide-overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+    .target-box {
+      width: 82%;
+      height: 64px;
+      border: 3px solid #00e676;
+      border-radius: 8px;
+      box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.55);
+      position: relative;
+    }
+    .target-label {
+      position: absolute;
+      top: -24px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(0, 0, 0, 0.75);
+      color: #00e676;
+      font-size: 0.75rem;
+      font-weight: bold;
+      padding: 2px 8px;
+      border-radius: 4px;
+      white-space: nowrap;
+    }
+
+    /* フォールバック用（標準カメラ＋横長切り抜き調整） */
+    .fallback-wrapper {
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .crop-container {
+      position: relative;
+      width: 100%;
+      background: #222;
+      border-radius: 8px;
+      overflow: hidden;
+      display: none;
+    }
+    #photoCanvas {
+      width: 100%;
+      display: block;
+    }
+    .slider-box {
+      display: none;
+      background: #f0f4f8;
+      padding: 8px 12px;
+      border-radius: 8px;
+      font-size: 0.85rem;
+    }
+    .slider-box input[type="range"] {
+      width: 100%;
+      margin-top: 4px;
+    }
+
+    /* ボタン類 */
+    .btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 14px;
+      background-color: #1a73e8;
+      color: #fff;
+      font-size: 1.05rem;
+      font-weight: bold;
+      border: none;
+      border-radius: 10px;
+      cursor: pointer;
+      margin-top: 10px;
+    }
+    .btn:active { background-color: #1557b0; }
+    .btn-green { background-color: #0f9d58; }
+    .btn-green:active { background-color: #0b8043; }
+    #cameraInput { display: none; }
+
+    /* 切り抜き結果プレビュー */
+    .cropped-preview-box {
+      margin-top: 10px;
+      text-align: center;
+      display: none;
+    }
+    .cropped-preview-box span {
+      display: block;
+      font-size: 0.75rem;
+      color: #666;
+      margin-bottom: 4px;
+    }
+    #croppedCanvas {
+      max-width: 100%;
+      height: 48px;
+      border: 1px solid #bbb;
+      border-radius: 4px;
+      background: #fff;
+    }
+
+    .status {
+      margin-top: 10px;
+      font-size: 0.9rem;
+      font-weight: bold;
+      color: #555;
+      text-align: center;
+      min-height: 20px;
+    }
+    .status.loading { color: #d93025; }
+
+    /* 結果入力＆QR表示 */
+    .result-box {
+      margin-top: 14px;
+      padding-top: 14px;
+      border-top: 1px solid #eee;
+    }
+    label {
+      display: block;
+      font-size: 0.8rem;
+      color: #666;
+      margin-bottom: 4px;
+    }
+    .input-row {
+      display: flex;
+      gap: 8px;
+    }
+    input[type="text"] {
+      flex: 1;
+      padding: 10px;
+      font-size: 1.25rem;
+      font-weight: bold;
+      letter-spacing: 1px;
+      border: 2px solid #ccc;
+      border-radius: 8px;
+    }
+    .clear-btn {
+      padding: 0 12px;
+      background: #e0e0e0;
+      border: none;
+      border-radius: 8px;
+      font-weight: bold;
+      color: #444;
+    }
+    .qr-wrapper {
+      margin-top: 16px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 200px;
+      background: #fafafa;
+      border-radius: 12px;
+      padding: 12px;
+      border: 1px dashed #ccc;
+    }
+    #qrcode {
+      background: #fff;
+      padding: 10px;
+      border-radius: 8px;
+    }
+    .qr-hint {
+      margin-top: 8px;
+      font-size: 0.8rem;
+      color: #777;
+    }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <h1>📷 番号スキャン＆QR生成</h1>
+
+  <!-- パターン1：リアルタイムカメラ＋横長枠 -->
+  <div id="cameraWrapper" class="camera-wrapper">
+    <video id="video" autoplay playsinline muted></video>
+    <div class="guide-overlay">
+      <div class="target-box" id="targetBox">
+        <div class="target-label">枠内に番号を合わせて撮影</div>
+      </div>
+    </div>
+  </div>
+  <button type="button" id="snapBtn" class="btn btn-green" style="display:none;">
+    枠内の番号を読み取る
+  </button>
+
+  <!-- パターン2：GAS制限時のフォールバック（写真撮影＋横長枠スライド切り抜き） -->
+  <div id="fallbackWrapper" class="fallback-wrapper">
+    <label for="cameraInput" class="btn">カメラを起動して番号を撮影</label>
+    <input type="file" id="cameraInput" accept="image/*" capture="environment">
+
+    <div id="cropContainer" class="crop-container">
+      <canvas id="photoCanvas"></canvas>
+    </div>
+    <div id="sliderBox" class="slider-box">
+      <label for="ySlider">緑の横長枠を上下に動かして番号に合わせる：</label>
+      <input type="range" id="ySlider" min="0" max="100" value="50">
+      <button type="button" id="cropRunBtn" class="btn btn-green">この枠内の番号を読み取る</button>
+    </div>
+  </div>
+
+  <div id="status" class="status">カメラを準備中...</div>
+
+  <!-- 実際に切り抜かれた画像の確認 -->
+  <div id="croppedPreviewBox" class="cropped-preview-box">
+    <span>読み取り範囲（切り抜き画像）</span>
+    <canvas id="croppedCanvas"></canvas>
+  </div>
+
+  <!-- 読み取り結果 -->
+  <div class="result-box">
+    <label for="numberInput">読み取った番号（手動修正可）</label>
+    <div class="input-row">
+      <input type="text" id="numberInput" inputmode="numeric" placeholder="例: 12345678">
+      <button type="button" class="clear-btn" id="clearBtn">クリア</button>
+    </div>
+  </div>
+
+  <!-- QRコード出力 -->
+  <div class="qr-wrapper">
+    <div id="qrcode"></div>
+    <div id="qrHint" class="qr-hint">番号が入力されるとQRコードが表示されます</div>
+  </div>
+</div>
+
+<script>
+  const cameraWrapper = document.getElementById('cameraWrapper');
+  const video = document.getElementById('video');
+  const targetBox = document.getElementById('targetBox');
+  const snapBtn = document.getElementById('snapBtn');
+
+  const fallbackWrapper = document.getElementById('fallbackWrapper');
+  const cameraInput = document.getElementById('cameraInput');
+  const cropContainer = document.getElementById('cropContainer');
+  const photoCanvas = document.getElementById('photoCanvas');
+  const photoCtx = photoCanvas.getContext('2d');
+  const sliderBox = document.getElementById('sliderBox');
+  const ySlider = document.getElementById('ySlider');
+  const cropRunBtn = document.getElementById('cropRunBtn');
+
+  const croppedPreviewBox = document.getElementById('croppedPreviewBox');
+  const croppedCanvas = document.getElementById('croppedCanvas');
+  const croppedCtx = croppedCanvas.getContext('2d');
+
+  const statusEl = document.getElementById('status');
+  const numberInput = document.getElementById('numberInput');
+  const clearBtn = document.getElementById('clearBtn');
+  const qrcodeContainer = document.getElementById('qrcode');
+  const qrHint = document.getElementById('qrHint');
+
+  let loadedImg = null;
+
+  // QRコード更新
+  function updateQRCode(text) {
+    const cleanText = text.trim();
+    qrcodeContainer.innerHTML = '';
+    if (!cleanText) {
+      qrcodeContainer.style.display = 'none';
+      qrHint.textContent = '番号が入力されるとQRコードが表示されます';
+      return;
+    }
+    qrcodeContainer.style.display = 'block';
+    qrHint.textContent = '表示中: ' + cleanText;
+    new QRCode(qrcodeContainer, {
+      text: cleanText,
+      width: 190,
+      height: 190,
+      colorDark: "#000000",
+      colorLight: "#ffffff",
+      correctLevel: QRCode.CorrectLevel.M
+    });
+  }
+  qrcodeContainer.style.display = 'none';
+
+  numberInput.addEventListener('input', (e) => updateQRCode(e.target.value));
+  clearBtn.addEventListener('click', () => {
+    numberInput.value = '';
+    updateQRCode('');
+    croppedPreviewBox.style.display = 'none';
+    statusEl.textContent = 'クリアしました。';
+    statusEl.className = 'status';
+  });
+
+  // 切り抜いたCanvasに対してコントラスト強調＋OCR実行
+  async function runOCROnCroppedCanvas() {
+    croppedPreviewBox.style.display = 'block';
+    const w = croppedCanvas.width;
+    const h = croppedCanvas.height;
+
+    const imgData = croppedCtx.getImageData(0, 0, w, h);
+    const data = imgData.data;
+    for (let i = 0; i < data.length; i += 4) {
+      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      const contrast = 1.6;
+      let adj = (gray - 128) * contrast + 128;
+      adj = Math.max(0, Math.min(255, adj));
+      data[i] = data[i + 1] = data[i + 2] = adj;
+    }
+    croppedCtx.putImageData(imgData, 0, 0);
+
+    statusEl.textContent = '枠内の数字を解析中...';
+    statusEl.className = 'status loading';
+
+    try {
+      const worker = await Tesseract.createWorker('eng');
+      await worker.setParameters({
+        tessedit_char_whitelist: '0123456789',
+        tessedit_pageseg_mode: '7'
+      });
+      const ret = await worker.recognize(croppedCanvas);
+      await worker.terminate();
+
+      const digits = ret.data.text.replace(/[^0-9]/g, '');
+      if (digits) {
+        numberInput.value = digits;
+        updateQRCode(digits);
+        statusEl.textContent = '✅ 読み取り完了！';
+        statusEl.className = 'status';
+      } else {
+        statusEl.textContent = '⚠️ 数字を認識できませんでした。枠内に大きく収めてください。';
+        statusEl.className = 'status loading';
+      }
+    } catch (err) {
+      statusEl.textContent = '❌ 解析エラー: ' + err.message;
+      statusEl.className = 'status loading';
+    }
+  }
+
+  // フォールバックモード切り替え
+  function switchToFallbackMode(reason) {
+    cameraWrapper.style.display = 'none';
+    snapBtn.style.display = 'none';
+    fallbackWrapper.style.display = 'flex';
+    statusEl.textContent = reason || '下のボタンを押してカメラを起動してください';
+  }
+
+  // 1. リアルタイムカメラ起動（2秒応答がなければ自動切り替え）
+  async function initCamera() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      switchToFallbackMode('ボタンを押してカメラを起動してください');
+      return;
+    }
+
+    let isResolved = false;
+    const timeoutId = setTimeout(() => {
+      if (!isResolved) {
+        isResolved = true;
+        switchToFallbackMode('ボタンを押してカメラを起動してください');
+      }
+    }, 2000);
+
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: 'environment', width: { ideal: 1280 }, height: { ideal: 720 } },
+        audio: false
+      });
+
+      if (isResolved) {
+        stream.getTracks().forEach(track => track.stop());
+        return;
+      }
+
+      isResolved = true;
+      clearTimeout(timeoutId);
+      video.srcObject = stream;
+      cameraWrapper.style.display = 'block';
+      snapBtn.style.display = 'flex';
+      statusEl.textContent = '緑の横長枠に番号を合わせてボタンを押してください';
+    } catch (err) {
+      if (!isResolved) {
+        isResolved = true;
+        clearTimeout(timeoutId);
+        switchToFallbackMode('ボタンを押してカメラを起動してください');
+      }
+    }
+  }
+
+  // リアルタイムカメラの横長枠内を切り抜いてOCR
+  snapBtn.addEventListener('click', () => {
+    const vW = video.videoWidth;
+    const vH = video.videoHeight;
+    if (!vW || !vH) return;
+
+    const rect = cameraWrapper.getBoundingClientRect();
+    const boxRect = targetBox.getBoundingClientRect();
+
+    const scale = Math.max(rect.width / vW, rect.height / vH);
+    const dispW = vW * scale;
+    const dispH = vH * scale;
+    const offsetX = (dispW - rect.width) / 2;
+    const offsetY = (dispH - rect.height) / 2;
+
+    const cropX = ((boxRect.left - rect.left) + offsetX) / scale;
+    const cropY = ((boxRect.top - rect.top) + offsetY) / scale;
+    const cropW = boxRect.width / scale;
+    const cropH = boxRect.height / scale;
+
+    croppedCanvas.width = cropW;
+    croppedCanvas.height = cropH;
+    croppedCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+
+    runOCROnCroppedCanvas();
+  });
+
+  // フォールバック用：撮影した写真に横長枠を描画
+  function drawFallbackWithBox() {
+    if (!loadedImg) return;
+    const w = photoCanvas.width;
+    const h = photoCanvas.height;
+    photoCtx.drawImage(loadedImg, 0, 0, w, h);
+
+    photoCtx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+    photoCtx.fillRect(0, 0, w, h);
+
+    const boxW = w * 0.84;
+    const boxH = Math.max(44, h * 0.16);
+    const boxX = (w - boxW) / 2;
+    const maxY = h - boxH;
+    const boxY = (ySlider.value / 100) * maxY;
+
+    photoCtx.drawImage(loadedImg, boxX, boxY, boxW, boxH, boxX, boxY, boxW, boxH);
+
+    photoCtx.strokeStyle = '#00e676';
+    photoCtx.lineWidth = 3;
+    photoCtx.strokeRect(boxX, boxY, boxW, boxH);
+
+    croppedCanvas.width = boxW;
+    croppedCanvas.height = boxH;
+    croppedCtx.drawImage(loadedImg, boxX, boxY, boxW, boxH, 0, 0, boxW, boxH);
+  }
+
+  cameraInput.addEventListener('change', (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (ev) => {
+      const img = new Image();
+      img.onload = () => {
+        const maxW = 800;
+        const scale = img.width > maxW ? maxW / img.width : 1;
+        photoCanvas.width = img.width * scale;
+        photoCanvas.height = img.height * scale;
+        loadedImg = img;
+
+        cropContainer.style.display = 'block';
+        sliderBox.style.display = 'block';
+        ySlider.value = 50;
+        drawFallbackWithBox();
+        runOCROnCroppedCanvas();
+      };
+      img.src = ev.target.result;
+    };
+    reader.readAsDataURL(file);
+    cameraInput.value = '';
+  });
+
+  ySlider.addEventListener('input', drawFallbackWithBox);
+  cropRunBtn.addEventListener('click', runOCROnCroppedCanvas);
+
+  // 起動時にカメラ初期化を実行
+  initCamera();
+</script>
+
+</body>
+</html>
