@@ -881,9 +881,18 @@
     }
   });
 
-  // 起動実行
+// 起動実行
   renderHistory();
   initCamera();
+
+  // Service Worker（オフライン・高速起動キャッシュ）の登録
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js')
+        .then((reg) => console.log('Service Worker registered:', reg.scope))
+        .catch((err) => console.log('Service Worker registration failed:', err));
+    });
+  }
 </script>
 
 </body>
