@@ -470,7 +470,7 @@
   </div>
 
   <button type="button" id="snapBtn" class="snap-btn">
-    枠内の開錠コードを読み取る
+    読み取る
   </button>
 
   <div id="status" class="status">カメラを準備中...</div>
@@ -503,7 +503,7 @@
   <!-- 連続スキャン履歴（最大5件） -->
   <div class="history-box">
     <div class="history-header">
-      <span class="history-title">📋 スキャン履歴（最新5件・タップで再表示）</span>
+      <span class="history-title">📋 スキャン履歴（5件・タップで再表示）</span>
       <button type="button" id="clearHistoryBtn" class="history-clear">履歴全削除</button>
     </div>
     <ul id="historyList" class="history-list"></ul>
@@ -712,7 +712,7 @@
       const targetZoom = Math.max(minZ, Math.min(maxZ, currentZoom));
       await applyZoomLevel(targetZoom);
 
-      statusEl.textContent = '準備完了！緑枠に8桁の開錠コードを合わせてください';
+      statusEl.textContent = '準備完了！緑枠に8桁の開錠コードを合わせて「読み取る」を押してください';
       statusEl.className = 'status';
 
       ocrWorker = await Tesseract.createWorker('eng');
