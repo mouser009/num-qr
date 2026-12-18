@@ -570,11 +570,9 @@
   const ZOOM_STORAGE_KEY = 'omakase_ev_saved_zoom';
   const HISTORY_STORAGE_KEY = 'qr_scan_history_8d';
 
-  // 保存されたズーム倍率を読み込み（未保存なら初期値 2.0）
   const savedZoomRaw = localStorage.getItem(ZOOM_STORAGE_KEY);
   let currentZoom = savedZoomRaw ? parseFloat(savedZoomRaw) : 2.0;
 
-  // 状態変数
   let videoTrack = null;
   let hasHardwareZoom = false;
   let isTorchOn = false;
@@ -611,7 +609,7 @@
   requestWakeLock();
 
   // ----------------------------------------
-  // 2. バイブレーション＆効果音（Web Audio API）
+  // 2. バイブレーション＆効果音（成功と失敗を完全に区別）
   // ----------------------------------------
   soundToggle.addEventListener('click', () => {
     isSoundOn = !isSoundOn;
@@ -619,6 +617,7 @@
     soundToggle.classList.toggle('off', !isSoundOn);
   });
 
+  // 成功時：音（ピロリン♪）＋バイブレーション（ブルッ・ブルッ）
   function feedbackSuccess() {
     if (navigator.vibrate) {
       navigator.vibrate([80, 50, 80]);
@@ -640,8 +639,8 @@
     } catch (e) {}
   }
 
+  // 失敗時：バイブレーションなし、音のみ（ブッ）
   function feedbackError() {
-    if (navigator.vibrate) navigator.vibrate(200);
     if (!isSoundOn) return;
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -649,12 +648,12 @@
       const gain = ctx.createGain();
       osc.type = 'sawtooth';
       osc.frequency.setValueAtTime(220, ctx.currentTime);
-      gain.gain.setValueAtTime(0.1, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
+      gain.gain.setValueAtTime(0.12, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
       osc.connect(gain);
       gain.connect(ctx.destination);
       osc.start();
-      osc.stop(ctx.currentTime + 0.2);
+      osc.stop(ctx.currentTime + 0.22);
     } catch (e) {}
   }
 
@@ -714,7 +713,6 @@
       statusEl.textContent = '準備完了！緑枠に8桁の開錠コードを合わせてください';
       statusEl.className = 'status';
 
-      // 【改良1】whitelistを外し、前後の文字・記号を素直に認識させて誤変換を防ぐ
       ocrWorker = await Tesseract.createWorker('eng');
       await ocrWorker.setParameters({
         tessedit_pageseg_mode: '7'
@@ -745,8 +743,33 @@
   });
 
   // ----------------------------------------
-  // 4. 読み取り＆8桁抽出（前後の文字・記号を無視）
+  // 4. 読み取り＆高精度8桁抽出処理
   // ----------------------------------------
+  function extractBest8Digits(rawText) {
+    // 1. そのままのテキストから独立した8桁を探す
+    const directMatch = rawText.match(/(?<!\d)(\d{8})(?!\d)/);
+    if (directMatch) return directMatch[1];
+
+    // 2. よくある誤認識文字を数字に補正したテキストで8桁を探す
+    // （例：0→O/o/D/Q, 1→l/I/|, 2→Z, 5→S/s, 8→B）
+    const normalized = rawText
+      .replace(/[OoDQ]/g, '0')
+      .replace(/[lI|!]/g, '1')
+      .replace(/[Zz]/g, '2')
+      .replace(/[Ss]/g, '5')
+      .replace(/[B]/g, '8');
+
+    const normMatch = normalized.match(/(?<!\d)(\d{8})(?!\d)/);
+    if (normMatch) return normMatch[1];
+
+    // 3. スペースやハイフン等の区切りを詰めてから連続する8桁を探す
+    const compact = normalized.replace(/[^0-9a-zA-Z]/g, '');
+    const compactMatch = compact.match(/(?<!\d)(\d{8})(?!\d)/);
+    if (compactMatch) return compactMatch[1];
+
+    return '';
+  }
+
   snapBtn.addEventListener('click', async () => {
     const vW = video.videoWidth;
     const vH = video.videoHeight;
@@ -772,17 +795,19 @@
     const cropW = boxRect.width / effectiveScale;
     const cropH = boxRect.height / effectiveScale;
 
-    croppedCanvas.width = cropW;
-    croppedCanvas.height = cropH;
-    croppedCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+    // 認識精度を上げるため、画像を少し拡大（2倍）して描画
+    const scaleFactor = 2;
+    croppedCanvas.width = Math.round(cropW * scaleFactor);
+    croppedCanvas.height = Math.round(cropH * scaleFactor);
+    croppedCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, croppedCanvas.width, croppedCanvas.height);
 
-    // コントラスト強調
-    const imgData = croppedCtx.getImageData(0, 0, cropW, cropH);
+    // グレースケール化＋コントラスト強調
+    const imgData = croppedCtx.getImageData(0, 0, croppedCanvas.width, croppedCanvas.height);
     const data = imgData.data;
     for (let i = 0; i < data.length; i += 4) {
       const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const contrast = 1.7;
-      let adj = (gray - 128) * contrast + 128;
+      // コントラストを強調（背景を白く飛ばし、文字を黒くくっきりさせる）
+      let adj = (gray - 128) * 1.9 + 128;
       adj = Math.max(0, Math.min(255, adj));
       data[i] = data[i + 1] = data[i + 2] = adj;
     }
@@ -798,22 +823,11 @@
       }
 
       const ret = await ocrWorker.recognize(croppedCanvas);
-      const rawText = ret.data.text || '';
+      const rawText = (ret.data.text || '').trim();
 
       let finalNumber = '';
       if (strict8Check.checked) {
-        // 前後に文字・記号があっても無視し、独立して連続した8桁の数字だけを抽出
-        const matchExact8 = rawText.match(/(?<!\d)(\d{8})(?!\d)/);
-        if (matchExact8) {
-          finalNumber = matchExact8[1];
-        } else {
-          // 念のためスペース等を除いた上で連続する8桁を探す
-          const compactText = rawText.replace(/\s+/g, '');
-          const matchFallback = compactText.match(/\d{8}/);
-          if (matchFallback) {
-            finalNumber = matchFallback[0];
-          }
-        }
+        finalNumber = extractBest8Digits(rawText);
       } else {
         finalNumber = rawText.replace(/[^0-9]/g, '');
       }
@@ -823,15 +837,15 @@
         updateQRCode(finalNumber);
         addHistory(finalNumber);
         feedbackSuccess();
-        statusEl.textContent = `✅ 読み取り成功（${finalNumber}）！続けて次をスキャンできます`;
+        statusEl.textContent = `✅ 読み取り成功（${finalNumber}）`;
         statusEl.className = 'status success';
       } else {
         feedbackError();
-        const trimmed = rawText.trim().replace(/\n/g, ' ');
-        if (trimmed) {
-          statusEl.textContent = `⚠️ 「${trimmed}」と認識されました。8桁の数字が見つかりません。`;
+        const dispRaw = rawText.replace(/\n/g, ' ');
+        if (dispRaw) {
+          statusEl.textContent = `⚠️ 失敗（認識結果:「${dispRaw}」）。8桁になりません。`;
         } else {
-          statusEl.textContent = '⚠️ 数字を読み取れませんでした。ズームやライトをお試しください。';
+          statusEl.textContent = '⚠️ 失敗：文字を読み取れませんでした。';
         }
         statusEl.className = 'status error';
       }
@@ -979,12 +993,8 @@
     }
   });
 
-  // ----------------------------------------
   // 起動実行
-  // ----------------------------------------
   renderHistory();
-
-  // 【改良2】最後に取得した番号があれば起動時に自動でQRコードを表示
   if (scanHistory.length > 0) {
     const latestNumber = scanHistory[0].number;
     numberInput.value = latestNumber;
