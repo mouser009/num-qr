@@ -3,13 +3,13 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-  <title>おまかせEV_開錠コードQR化</title>
+  <title>おまかせEV_解錠コードQR化</title>
   <!-- PWA（アプリインストール）用設定 -->
   <link rel="manifest" href="./manifest.json">
   <meta name="theme-color" content="#1a73e8">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <meta name="apple-mobile-web-app-title" content="EV開錠QR">
+  <meta name="apple-mobile-web-app-title" content="EV解錠QR">
   <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 512 512'%3E%3Crect width='512' height='512' rx='110' fill='%231a73e8'/%3E%3Crect x='110' y='110' width='110' height='110' rx='16' fill='none' stroke='%23ffffff' stroke-width='26'/%3E%3Crect x='292' y='110' width='110' height='110' rx='16' fill='none' stroke='%23ffffff' stroke-width='26'/%3E%3Crect x='110' y='292' width='110' height='110' rx='16' fill='none' stroke='%23ffffff' stroke-width='26'/%3E%3Cpath d='M330 270 L280 355 H335 L315 430 L395 335 H340 Z' fill='%2300e676'/%3E%3C/svg%3E">
 
   <script src="https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js"></script>
@@ -443,7 +443,7 @@
 
 <div class="container">
   <div class="header-bar">
-    <h1>📷 おまかせEV_開錠コードQR化</h1>
+    <h1>📷 おまかせEV_解錠コードQR化</h1>
     <div class="header-badges">
       <button type="button" id="soundToggle" class="icon-toggle">🔊 音ON</button>
       <span id="wakeBadge" class="icon-toggle" style="cursor:default;">☀️ 常時点灯</span>
@@ -470,7 +470,7 @@
   </div>
 
   <button type="button" id="snapBtn" class="snap-btn">
-    枠内の開錠コードを読み取る
+    読み取る
   </button>
 
   <div id="status" class="status">カメラを準備中...</div>
@@ -710,7 +710,7 @@
       const targetZoom = Math.max(minZ, Math.min(maxZ, currentZoom));
       await applyZoomLevel(targetZoom);
 
-      statusEl.textContent = '準備完了！緑枠に8桁の開錠コードを合わせてください';
+      statusEl.textContent = '準備完了！緑枠に8桁の解錠コードを合わせてください';
       statusEl.className = 'status';
 
       ocrWorker = await Tesseract.createWorker('eng');
@@ -776,7 +776,7 @@
     if (!vW || !vH) return;
 
     snapBtn.disabled = true;
-    statusEl.textContent = '開錠コードを解析中...';
+    statusEl.textContent = '解錠コードを解析中...';
     statusEl.className = 'status loading';
 
     const rect = cameraWrapper.getBoundingClientRect();
