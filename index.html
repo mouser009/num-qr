@@ -795,34 +795,15 @@
     const cropW = boxRect.width / effectiveScale;
     const cropH = boxRect.height / effectiveScale;
 
-// 認識精度を上げるため、画像を2倍に拡大しつつ軽くぼかして液晶の網目（モアレ）を消す
+// 認識精度を上げるため、画像を2倍に拡大しつつ強めにぼかして横縞（モアレ）を消す
     const scaleFactor = 2;
     croppedCanvas.width = Math.round(cropW * scaleFactor);
     croppedCanvas.height = Math.round(cropH * scaleFactor);
 
-    croppedCtx.filter = 'blur(1.2px)';
+    croppedCtx.filter = 'grayscale(100%) blur(2px) contrast(180%) brightness(115%)';
     croppedCtx.drawImage(video, cropX, cropY, cropW, cropH, 0, 0, croppedCanvas.width, croppedCanvas.height);
     croppedCtx.filter = 'none';
 
-    // 自動しきい値による完全白黒2値化（網目背景を真っ白にし、文字だけを真っ黒にする）
-    const imgData = croppedCtx.getImageData(0, 0, croppedCanvas.width, croppedCanvas.height);
-    const data = imgData.data;
-
-    // 画像全体の平均の明るさを計算して、文字と背景の境目（しきい値）を自動決定
-    let sum = 0;
-    const pixelCount = data.length / 4;
-    for (let i = 0; i < data.length; i += 4) {
-      sum += 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-    }
-    const avg = sum / pixelCount;
-    const threshold = avg * 0.78; // 平均より少し暗い部分を文字として判定
-
-    for (let i = 0; i < data.length; i += 4) {
-      const gray = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
-      const bw = gray < threshold ? 0 : 255;
-      data[i] = data[i + 1] = data[i + 2] = bw;
-    }
-    croppedCtx.putImageData(imgData, 0, 0);
     croppedPreviewBox.style.display = 'block';
 
     try {
