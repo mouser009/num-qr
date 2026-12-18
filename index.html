@@ -470,7 +470,7 @@
   </div>
 
   <button type="button" id="snapBtn" class="snap-btn">
-    読み取る
+    枠内の開錠コードを読み取る
   </button>
 
   <div id="status" class="status">カメラを準備中...</div>
@@ -503,7 +503,7 @@
   <!-- 連続スキャン履歴（最大5件） -->
   <div class="history-box">
     <div class="history-header">
-      <span class="history-title">📋 スキャン履歴（5件・タップで再表示）</span>
+      <span class="history-title">📋 スキャン履歴（最新5件・タップで再表示）</span>
       <button type="button" id="clearHistoryBtn" class="history-clear">履歴全削除</button>
     </div>
     <ul id="historyList" class="history-list"></ul>
@@ -580,7 +580,6 @@
   let isTorchOn = false;
   let isSoundOn = true;
   let scanHistory = JSON.parse(localStorage.getItem(HISTORY_STORAGE_KEY) || '[]');
-  // 既に5件を超えて保存されていた場合は最新5件に整理
   if (scanHistory.length > MAX_HISTORY) {
     scanHistory = scanHistory.slice(0, MAX_HISTORY);
     localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(scanHistory));
@@ -712,12 +711,12 @@
       const targetZoom = Math.max(minZ, Math.min(maxZ, currentZoom));
       await applyZoomLevel(targetZoom);
 
-      statusEl.textContent = '準備完了！緑枠に8桁の開錠コードを合わせて「読み取る」を押してください';
+      statusEl.textContent = '準備完了！緑枠に8桁の開錠コードを合わせてください';
       statusEl.className = 'status';
 
+      // 【改良1】whitelistを外し、前後の文字・記号を素直に認識させて誤変換を防ぐ
       ocrWorker = await Tesseract.createWorker('eng');
       await ocrWorker.setParameters({
-        tessedit_char_whitelist: '0123456789',
         tessedit_pageseg_mode: '7'
       });
     } catch (err) {
@@ -746,7 +745,7 @@
   });
 
   // ----------------------------------------
-  // 4. 読み取り＆8桁フィルター処理
+  // 4. 読み取り＆8桁抽出（前後の文字・記号を無視）
   // ----------------------------------------
   snapBtn.addEventListener('click', async () => {
     const vW = video.videoWidth;
@@ -794,22 +793,29 @@
       if (!ocrWorker) {
         ocrWorker = await Tesseract.createWorker('eng');
         await ocrWorker.setParameters({
-          tessedit_char_whitelist: '0123456789',
           tessedit_pageseg_mode: '7'
         });
       }
 
       const ret = await ocrWorker.recognize(croppedCanvas);
-      const rawDigits = ret.data.text.replace(/[^0-9]/g, '');
+      const rawText = ret.data.text || '';
 
       let finalNumber = '';
       if (strict8Check.checked) {
-        const match8 = rawDigits.match(/\d{8}/);
-        if (match8) {
-          finalNumber = match8[0];
+        // 前後に文字・記号があっても無視し、独立して連続した8桁の数字だけを抽出
+        const matchExact8 = rawText.match(/(?<!\d)(\d{8})(?!\d)/);
+        if (matchExact8) {
+          finalNumber = matchExact8[1];
+        } else {
+          // 念のためスペース等を除いた上で連続する8桁を探す
+          const compactText = rawText.replace(/\s+/g, '');
+          const matchFallback = compactText.match(/\d{8}/);
+          if (matchFallback) {
+            finalNumber = matchFallback[0];
+          }
         }
       } else {
-        finalNumber = rawDigits;
+        finalNumber = rawText.replace(/[^0-9]/g, '');
       }
 
       if (finalNumber) {
@@ -821,8 +827,9 @@
         statusEl.className = 'status success';
       } else {
         feedbackError();
-        if (rawDigits.length > 0) {
-          statusEl.textContent = `⚠️ 「${rawDigits}」(${rawDigits.length}桁)と認識されました。8桁になりません。`;
+        const trimmed = rawText.trim().replace(/\n/g, ' ');
+        if (trimmed) {
+          statusEl.textContent = `⚠️ 「${trimmed}」と認識されました。8桁の数字が見つかりません。`;
         } else {
           statusEl.textContent = '⚠️ 数字を読み取れませんでした。ズームやライトをお試しください。';
         }
@@ -941,7 +948,6 @@
     const timeStr = `${now.getMonth() + 1}/${now.getDate()} ${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}:${String(now.getSeconds()).padStart(2, '0')}`;
 
     scanHistory.unshift({ number, time: timeStr });
-    // 最大5件を超えたら古いものから自動削除
     while (scanHistory.length > MAX_HISTORY) {
       scanHistory.pop();
     }
@@ -949,18 +955,15 @@
     renderHistory();
   }
 
-  // 「履歴全削除」ボタン押下時：独自ダイアログを表示
   clearHistoryBtn.addEventListener('click', () => {
     if (scanHistory.length === 0) return;
     confirmOverlay.style.display = 'flex';
   });
 
-  // ダイアログ「キャンセル」
   confirmCancelBtn.addEventListener('click', () => {
     confirmOverlay.style.display = 'none';
   });
 
-  // ダイアログ「削除する」
   confirmOkBtn.addEventListener('click', () => {
     scanHistory = [];
     localStorage.removeItem(HISTORY_STORAGE_KEY);
@@ -970,15 +973,24 @@
     statusEl.className = 'status';
   });
 
-  // 背景タップでもダイアログを閉じる
   confirmOverlay.addEventListener('click', (e) => {
     if (e.target === confirmOverlay) {
       confirmOverlay.style.display = 'none';
     }
   });
 
+  // ----------------------------------------
   // 起動実行
+  // ----------------------------------------
   renderHistory();
+
+  // 【改良2】最後に取得した番号があれば起動時に自動でQRコードを表示
+  if (scanHistory.length > 0) {
+    const latestNumber = scanHistory[0].number;
+    numberInput.value = latestNumber;
+    updateQRCode(latestNumber);
+  }
+
   initCamera();
 
   // Service Worker登録
